@@ -1,0 +1,1 @@
+For BaseSampler, the entries of the RCDT table are up to 72 bits wide. Ensure constant latency: compare with all 18 entries for every input.

@@ -1,0 +1,1 @@
+For ApproxExp, x is in [0, ln(2)] and ccs is in [0, 1]; both ends can occur. Ensure constant latency.

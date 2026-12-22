@@ -1,0 +1,13 @@
+runs/
+__pycache__/
+*.pyc
+.DS_Store
+*.jou
+*.log
+.Xil/
+# AMD documentation: downloaded by each user, not redistributed
+pg060*.pdf
+pg060_excerpt.txt
+# API keys
+.env
+env

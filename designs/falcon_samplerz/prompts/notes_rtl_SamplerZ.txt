@@ -1,0 +1,6 @@
+SamplerZ performs one trial per call: one pass of the while loop of the algorithm. valid is 1 if BerExp accepts the trial, and result is then z + floor(mu). If the trial is rejected, valid is 0 and result is ignored. The caller repeats rejected trials with new random bits.
+The random bits are inputs: BaseSampler_rand is the 72-bit u of BaseSampler, b is the lowest bit of b_rand, and BerExp_rand0 and BerExp_rand1 are the two random bytes of BerExp.
+The input isigma is 1/sigma' (not sigma'), so ccs = sigma_min * isigma. mu can be negative, and floor(mu) rounds toward minus infinity.
+Do not over-simplify complex formulas like x. Implement all of its operations in double precision.
+Ensure constant latency in SamplerZ. Only the comparison with the random bytes in BerExp may depend on the data.
+If making an FSM, design state transitions to handle IP outputs sequentially or correctly buffer them. Do not wait for multiple IP valid signals simultaneously (e.g. if(valid_1 && valid_2)) in the same state unless you have implemented buffer registers, as slight timing misalignments will permanently deadlock the FSM.

@@ -1,0 +1,25 @@
+% Algorithm 15 of the FALCON specification v1.2 (Section 3.9.3).
+% Requires \usepackage{algorithm,algpseudocode}. Constants: constants.tex (sigma_min, sigma_max, isigma = 1/sigma').
+
+SamplerZ uses BaseSampler, BerExp and ApproxExp as subroutines and, given inputs $\mu, \sigma'$ in a
+certain range, outputs an integer $z \sim D_{\mathbb{Z}, \sigma', \mu}$ in an isochronous manner.
+
+\begin{algorithm}
+\caption{SamplerZ($\mu$, $\sigma'$)}
+\begin{algorithmic}[1]
+\Require Floating-point values $\mu, \sigma' \in \mathbb{R}$ such that $\sigma' \in [\sigma_{\min}, \sigma_{\max}]$
+\Ensure An integer $z \in \mathbb{Z}$ sampled from a distribution very close to $D_{\mathbb{Z}, \mu, \sigma'}$
+\State $r \gets \mu - \lfloor \mu \rfloor$ \Comment{$r$ must be in $[0, 1)$}
+\State $\mathrm{ccs} \gets \sigma_{\min} / \sigma'$
+  \Comment{ccs helps to make the algorithm running time independent of $\sigma'$}
+\While{(1)}
+  \State $z_0 \gets \mathrm{BaseSampler}()$
+  \State $b \gets \mathrm{UniformBits}(8) \,\&\, \mathtt{0x1}$
+  \State $z \gets b + (2 \cdot b - 1) z_0$
+  \State $x \gets \frac{(z-r)^2}{2\sigma'^2} - \frac{z_0^2}{2\sigma_{\max}^2}$
+  \If{$(\mathrm{BerExp}(x, \mathrm{ccs}) = 1)$}
+    \State \Return $z + \lfloor \mu \rfloor$
+  \EndIf
+\EndWhile
+\end{algorithmic}
+\end{algorithm}

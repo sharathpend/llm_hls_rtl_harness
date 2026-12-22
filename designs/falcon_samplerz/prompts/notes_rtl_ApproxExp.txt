@@ -1,0 +1,1 @@
+For ApproxExp, ensure the 64-bit precision cross-multiplication from the C code is fully expanded in Verilog without carry truncation. x is in [0, ln(2)] and ccs is in [0, 1]; both ends can occur. Ensure constant latency.

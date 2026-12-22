@@ -1,0 +1,50 @@
+% Constants used by BaseSampler, ApproxExp, BerExp and SamplerZ.
+% Source: FALCON specification v1.2, Table 3.1, Section 3.9.3 and Table 3.3.
+
+\begin{tabular}{lll}
+  Constant & Value & Note \\
+  $\sigma_{\min}$ (FALCON-512)  & $1.277\,833\,697$ & Table 3.3 \\
+  $\sigma_{\min}$ (FALCON-1024) & $1.298\,280\,334$ & Table 3.3; as a double: 1.2982803343442921 \\
+  $\sigma_{\max}$               & $1.8205$          & Table 3.3 \\
+  $1/(2\sigma_{\max}^2)$        & $0.15086504887537272$ & used in line 7 of SamplerZ \\
+  $\ln(2)$                      & $0.6931471805599453$ & used in BerExp \\
+  $1/\ln(2)$                    & $1.4426950408889634$ & $x/\ln(2) = x \cdot (1/\ln(2))$ \\
+  $2^{63}$                      & $9\,223\,372\,036\,854\,775\,808$ & used in ApproxExp \\
+\end{tabular}
+
+\paragraph{Input $1/\sigma'$.} The inputs of SamplerZ are $\mu$ and $\sigma'$ in the specification.
+The implementation receives the inverse $\mathrm{isigma} = 1/\sigma'$ instead of $\sigma'$, so
+$\mathrm{ccs} = \sigma_{\min} \cdot \mathrm{isigma}$ and
+$\frac{(z-r)^2}{2\sigma'^2} = (z-r)^2 \cdot \frac{\mathrm{isigma}^2}{2}$.
+
+\paragraph{Table $C$ (ApproxExp).} 13 constants of 64 bits, in hexadecimal:
+\begin{verbatim}
+C = [0x00000004741183A3, 0x00000036548CFC06, 0x0000024FDCBF140A, 0x0000171D939DE045,
+     0x0000D00CF58F6F84, 0x000680681CF796E3, 0x002D82D8305B0FEA, 0x011111110E066FD0,
+     0x0555555555070F00, 0x155555555581FF00, 0x400000000002B400, 0x7FFFFFFFFFFF4800,
+     0x8000000000000000]
+\end{verbatim}
+
+\paragraph{Table RCDT (BaseSampler).} The reverse cumulative distribution table of the distribution
+$\chi$, scaled by $2^{72}$ (Table 3.1). Entries are up to 72 bits wide.
+\begin{verbatim}
+ i   RCDT[i]
+ 0   3024686241123004913666
+ 1   1564742784480091954050
+ 2    636254429462080897535
+ 3    199560484645026482916
+ 4     47667343854657281903
+ 5      8595902006365044063
+ 6      1163297957344668388
+ 7       117656387352093658
+ 8         8867391802663976
+ 9          496969357462633
+10           20680885154299
+11             638331848991
+12              14602316184
+13                247426747
+14                  3104126
+15                    28824
+16                      198
+17                        1
+\end{verbatim}

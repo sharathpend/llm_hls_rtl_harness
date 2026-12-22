@@ -1,0 +1,1 @@
+The Verilog code you previously generated failed during RTL elaboration or simulation on Vivado. The Vivado simulation log is attached.

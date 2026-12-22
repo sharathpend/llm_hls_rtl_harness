@@ -1,0 +1,10 @@
+The Verilog code you previously generated failed during RTL elaboration or simulation on Vivado. Please review and debug the code, paying close attention to the following common pitfalls in implementing post-quantum cryptography algorithms, particularly for RTL. Instead of assuming your initial implementation is correct, I want you to actively investigate these potential problem areas and make changes to the code only if needed.
+Simulation Log:
+- Log Review: I have attached the Vivado simulation log, which may include errors either during elaboration or simulation test case failures, including timeouts. Investigate them if they are present.
+Control & Timing:
+- Handshakes: If you made an FSM, ensure that the state machine is designed to handle AXI-Stream handshake signals from one or more sources with varying timing as needed.
+- Constant Latency: Continue to maintain constant-latency implementations.
+Algorithmic & Mathematical Implementation:
+- Width and Overflow: For all intermediate registers and wires, ensure that they are of sufficient width to prevent overflows or truncations.
+- Initialization of Constants: Review the initialization of constants. Verify against the reference algorithm and implementation.
+Please modify the code after performing this investigation if needed. Ensure that the module ports continue to match the ports listed in the first prompt. Do not ask me for input or further prompting before carrying this out.

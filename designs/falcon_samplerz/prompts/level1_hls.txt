@@ -1,0 +1,21 @@
+Goal:
+Create HLS compatible C code from the following sampling function and attached algorithm. I want you to optimize the functions for latency and Area Delay Product. Give consideration to both metrics equally.
+Return Format:
+Return a .cpp file and a .h file for each of the following functions:
+{{modules}}
+{{given}}
+Return each file in its own fenced code block. Put the file name on the line just before the block, in the form "File: {{example}}.cpp".
+Add verbose debug information so that you can incrementally fix broken code.
+Assume implementation for Falcon-512 and Falcon-1024 with Sigma Min = 1.2778336969128337 (Falcon-512) and 1.2982803343442921 (Falcon-1024) & Sigma Max = 1.8205
+Warnings:
+You do not need to generate test benches for these functions.
+Make sure that each function can be called correctly by the function in the level above it in the hierarchy.
+Make sure that all functions are HLS compatible with Vitis.
+Make sure to use the exact function prototypes as listed above.
+Make sure to use MAXIMUM precision for all calculations to get the correct functionality.
+Do not use the .to_int() function.
+{{notes}}
+Each call is independent; do not keep any state between calls.
+Ensure all files are generated sequentially after this prompt is received; don't stop in the middle of file generation to display the next steps and ask the user whether the file generation should continue.
+Context:
+I will attach the following files for Context: the source code (C) and LaTeX files containing the algorithms broken into steps for easier optimization of each step. I will also include files that define the function headers that should be implemented.

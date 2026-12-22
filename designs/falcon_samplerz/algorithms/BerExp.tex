@@ -1,0 +1,29 @@
+% Algorithm 14 of the FALCON specification v1.2 (Section 3.9.3).
+% Requires \usepackage{algorithm,algpseudocode,stmaryrd}. Notation: notation.tex. Constants: constants.tex.
+
+Given inputs $x, \mathrm{ccs} \ge 0$, BerExp returns a single bit 1 with probability
+$\approx \mathrm{ccs} \cdot \exp(-x)$.
+
+\begin{algorithm}
+\caption{BerExp($x$, ccs)}
+\begin{algorithmic}[1]
+\Require Floating point values $x, \mathrm{ccs} \ge 0$
+\Ensure A single bit, equal to 1 with probability $\approx \mathrm{ccs} \cdot \exp(-x)$
+\State $s \gets \lfloor x / \ln(2) \rfloor$
+  \Comment{Compute the unique decomposition $x = 2^{s} \cdot r$, with $(r, s) \in [0, \ln 2) \times \mathbb{Z}^{+}$}
+\State $r \gets x - s \cdot \ln(2)$
+\State $s \gets \min(s, 63)$
+\State $z \gets (2 \cdot \mathrm{ApproxExp}(r, \mathrm{ccs}) - 1) \gg s$
+  \Comment{$z \approx 2^{64-s} \cdot \mathrm{ccs} \cdot \exp(-r) = 2^{64} \cdot \mathrm{ccs} \cdot \exp(-x)$}
+\State $i \gets 64$
+\Repeat
+  \State $i \gets i - 8$
+  \State $w \gets \mathrm{UniformBits}(8) - ((z \gg i) \,\&\, \mathtt{0xFF})$
+\Until{\textbf{not} $((w = 0)$ \textbf{and} $(i > 0))$}
+  \Comment{This loop does not need to be done in constant-time}
+\State \Return $\llbracket w < 0 \rrbracket$
+  \Comment{Return 1 with probability $2^{-64} \cdot z \approx \mathrm{ccs} \cdot \exp(-x)$}
+\end{algorithmic}
+\end{algorithm}
+
+% The specification writes lines 6-9 as "do ... while ((w = 0) and (i > 0))".

@@ -1,0 +1,20 @@
+% Algorithm 12 of the FALCON specification v1.2 (Section 3.9.3).
+% Requires \usepackage{algorithm,algpseudocode,stmaryrd}. Notation: notation.tex. RCDT: constants.tex.
+
+\begin{algorithm}
+\caption{BaseSampler()}
+\begin{algorithmic}[1]
+\Require -
+\Ensure An integer $z_0 \in \{0, \ldots, 18\}$ such that $z \sim \chi$
+  \Comment{$\chi$ is uniquely defined by (3.33)}
+\State $u \gets \mathrm{UniformBits}(72)$ \Comment{See (3.32)}
+\State $z_0 \gets 0$
+\For{$i = 0, \ldots, 17$}
+  \State $z_0 \gets z_0 + \llbracket u < \mathrm{RCDT}[i] \rrbracket$
+    \Comment{Note that one should use RCDT, not pdt or cdt}
+\EndFor
+\State \Return $z_0$
+\end{algorithmic}
+\end{algorithm}
+
+% (3.33): for all i in {0, ..., 18}, chi(i) = 2^{-72} * pdt[i] (Table 3.1).

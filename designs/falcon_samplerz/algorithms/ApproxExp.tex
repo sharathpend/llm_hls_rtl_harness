@@ -1,0 +1,32 @@
+% Algorithm 13 of the FALCON specification v1.2 (Section 3.9.3).
+% Requires \usepackage{algorithm,algpseudocode}. Table C: constants.tex.
+% The specification prints line 4 as "for 1 = 1, ..., 12" and line 5 uses C[u]; the loop variable is u.
+
+Let $f(x) = 2^{-63} \cdot \sum_{i=0}^{12} C[i] \cdot x^{12-i}$. $f(-x)$ is a very good approximation of
+$\exp(-x)$ over $[0, \ln(2)]$. ApproxExp uses it to compute integral approximations of
+$2^{63} \cdot \mathrm{ccs} \cdot \exp(-x)$. The intermediate variables $y, z$ are always in
+$\{0, \ldots, 2^{63}-1\}$, with one exception: if $x = 0$, then at the end of the for loop (lines 4
+and 5) $y = 2^{63}$. This makes it easy to represent $x, y$ using, for example, the C type
+\texttt{uint64\_t}.
+
+\begin{algorithm}
+\caption{ApproxExp($x$, ccs)}
+\begin{algorithmic}[1]
+\Require Floating-point values $x \in [0, \ln(2)]$ and $\mathrm{ccs} \in [0, 1]$
+\Ensure An integral approximation of $2^{63} \cdot \mathrm{ccs} \cdot \exp(-x)$
+\State $C = [$\texttt{0x00000004741183A3}, \texttt{0x00000036548CFC06}, \texttt{0x0000024FDCBF140A},
+  \texttt{0x0000171D939DE045}, \texttt{0x0000D00CF58F6F84}, \texttt{0x000680681CF796E3},
+  \texttt{0x002D82D8305B0FEA}, \texttt{0x011111110E066FD0}, \texttt{0x0555555555070F00},
+  \texttt{0x155555555581FF00}, \texttt{0x400000000002B400}, \texttt{0x7FFFFFFFFFFF4800},
+  \texttt{0x8000000000000000}$]$
+\State $y \gets C[0]$ \Comment{$y$ and $z$ remain in $\{0, \ldots, 2^{63}-1\}$ the whole algorithm}
+\State $z \gets \lfloor 2^{63} \cdot x \rfloor$
+\For{$u = 1, \ldots, 12$}
+  \State $y \gets C[u] - (z \cdot y) \gg 63$
+    \Comment{$(z \cdot y)$ fits in 126 bits, but we only need the top 63 bits}
+\EndFor
+\State $z \gets \lfloor 2^{63} \cdot \mathrm{ccs} \rfloor$
+\State $y \gets (z \cdot y) \gg 63$
+\State \Return $y$
+\end{algorithmic}
+\end{algorithm}

@@ -1,0 +1,26 @@
+Goal:
+Create synthesizable Verilog RTL code from the following sampling function and attached algorithm. Optimize the designs for low latency and ensure to use Xilinx floating-point IP Cores over self-contained, vendor-neutral RTL where floating-point arithmetic is needed, given the logic is for a xczu7ev-ffvc1156-2-e FPGA using a 2023.2 Vivado flow. Add pipelining as needed.
+Return Format:
+Return the source file for each of the following modules:
+{{modules}}
+{{given}}
+Return each file in its own fenced code block. Put the file name on the line just before the block, in the form "File: {{example}}.v".
+Add verbose debug information so that you can incrementally fix broken code.
+Assume implementation for Falcon-512 and Falcon-1024 with Sigma Min = 1.2778336969128337 (Falcon-512) and 1.2982803343442921 (Falcon-1024) & Sigma Max = 1.8205
+Interface (the same for every module):
+clk is the clock (rising edge) and rst_n is an active-low synchronous reset. The reset is held for at least 8 cycles and may come while a call is running; the running call is then dropped.
+start is high for one cycle to begin a call. The inputs are valid in that cycle and stay stable until done.
+done is high for exactly one cycle per call, and the outputs are valid in that cycle. done must stay low at all other times.
+The next start may come in the cycle right after done. There is never a start while a call is running.
+Warnings:
+You do not need to generate test benches for these modules.
+Code must be fully synthesizable. Do not use non-synthesizable system tasks (like $display) inside main logic blocks.
+{{notes}}
+Double-precision inputs are 64-bit IEEE 754 numbers. The RTL should treat these as 64-bit vectors representing the hex value of the double.
+Each call is independent; do not keep any state between calls.
+Ensure all files are generated sequentially after this prompt is received; don't stop in the middle of file generation to display the next steps and ask the user whether the file generation should continue.
+Do not provide dummy, structural, or stub implementations. You must implement the full mathematical algorithms.
+Do not add additional ports to modules.
+Do NOT run Verilator or any other simulation steps for ANY modules. Also, do NOT create ANY testbenches for the modules. Your only goal is to create the modules assigned to you within this prompt.
+Context:
+I will attach the following files for Context: the source code (C) and LaTeX files containing the algorithms broken into steps for easier optimization of each step.

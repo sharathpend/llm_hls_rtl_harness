@@ -1,0 +1,23 @@
+% Notation used by BaseSampler, ApproxExp, BerExp and SamplerZ.
+% Source: FALCON specification v1.2, Section 3.9.3, equations (3.31) and (3.32).
+% Requires \usepackage{stmaryrd} for \llbracket and \rrbracket.
+
+We use the notations ($\gg$) and ($\&$) to denote the bitwise right-shift and AND, respectively.
+
+For any logical proposition $P$,
+\begin{equation}
+  \llbracket P \rrbracket =
+  \begin{cases}
+    1 & \text{if } P \text{ is true} \\
+    0 & \text{if } P \text{ is false}
+  \end{cases}
+  \tag{3.31}
+\end{equation}
+Note that $\llbracket \cdot \rrbracket$ needs to be realized in constant time for our algorithms to be
+resistant against timing attacks.
+
+\begin{equation}
+  \forall k \in \mathbb{Z}^{+}, \quad
+  \mathrm{UniformBits}(k) \text{ samples } z \text{ uniformly in } \{0, 1, \ldots, 2^{k}-1\}.
+  \tag{3.32}
+\end{equation}

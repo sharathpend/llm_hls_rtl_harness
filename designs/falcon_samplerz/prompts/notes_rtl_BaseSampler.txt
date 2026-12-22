@@ -1,0 +1,1 @@
+For BaseSampler, ensure that the decimal-to-hexadecimal conversion of the Reverse Cumulative Distribution Table is exact, so that it returns correct sample categorizations. The entries are up to 72 bits wide. Ensure constant latency: compare with all 18 entries for every input.

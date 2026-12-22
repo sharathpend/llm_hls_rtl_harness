@@ -1,0 +1,230 @@
+{
+ "name": "FALCON SamplerZ",
+ "part": "xczu7ev-ffvc1156-2-e",
+ "clock_ns": 10,
+ "ip_dir": "ip",
+ "ip_models": "ip/fp_ip_models.v",
+ "targets": {
+  "BaseSampler": [
+   "BaseSampler"
+  ],
+  "ApproxExp": [
+   "ApproxExp"
+  ],
+  "BerExp": [
+   "ApproxExp",
+   "BerExp"
+  ],
+  "SamplerZ": [
+   "BaseSampler",
+   "ApproxExp",
+   "BerExp",
+   "SamplerZ"
+  ]
+ },
+ "modules": {
+  "BaseSampler": {
+   "uses": [],
+   "latency_slack": 0,
+   "inputs": [
+    {
+     "name": "random_bits",
+     "width": 72,
+     "c": "ap_uint<72>"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "z0",
+     "width": 5,
+     "c": "return"
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/BaseSampler.tex"
+    ],
+    "rtl": [
+     "algorithms/BaseSampler.tex"
+    ]
+   }
+  },
+  "ApproxExp": {
+   "uses": [],
+   "latency_slack": 0,
+   "inputs": [
+    {
+     "name": "x",
+     "width": 64,
+     "c": "double"
+    },
+    {
+     "name": "ccs",
+     "width": 64,
+     "c": "double"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "width": 64,
+     "c": "return",
+     "tolerance": 4096
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/ApproxExp.tex"
+    ],
+    "rtl": [
+     "algorithms/ApproxExp.tex",
+     "ip/floating_point_add.xci",
+     "ip/floating_point_subtract.xci",
+     "ip/floating_point_multiply.xci",
+     "ip/floating_point_fp2i.xci",
+     "ip/floating_point_i2fp.xci",
+     "ip/pg060_excerpt.txt"
+    ]
+   }
+  },
+  "BerExp": {
+   "uses": [
+    "ApproxExp"
+   ],
+   "latency_slack": 2,
+   "inputs": [
+    {
+     "name": "random_byte0",
+     "width": 8,
+     "c": "uint8_t"
+    },
+    {
+     "name": "random_byte1",
+     "width": 8,
+     "c": "uint8_t"
+    },
+    {
+     "name": "x",
+     "width": 64,
+     "c": "double"
+    },
+    {
+     "name": "ccs",
+     "width": 64,
+     "c": "double"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "result",
+     "width": 1,
+     "c": "return"
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/BerExp.tex"
+    ],
+    "rtl": [
+     "algorithms/BerExp.tex",
+     "ip/floating_point_add.xci",
+     "ip/floating_point_subtract.xci",
+     "ip/floating_point_multiply.xci",
+     "ip/floating_point_fp2i.xci",
+     "ip/floating_point_i2fp.xci",
+     "ip/pg060_excerpt.txt"
+    ]
+   }
+  },
+  "SamplerZ": {
+   "uses": [
+    "BaseSampler",
+    "BerExp"
+   ],
+   "latency_slack": 2,
+   "inputs": [
+    {
+     "name": "mu",
+     "width": 64,
+     "c": "double"
+    },
+    {
+     "name": "isigma",
+     "width": 64,
+     "c": "double"
+    },
+    {
+     "name": "sigma_min",
+     "width": 64,
+     "c": "double"
+    },
+    {
+     "name": "BaseSampler_rand",
+     "width": 72,
+     "c": "ap_uint<72>"
+    },
+    {
+     "name": "b_rand",
+     "width": 8,
+     "c": "uint8_t"
+    },
+    {
+     "name": "BerExp_rand0",
+     "width": 8,
+     "c": "uint8_t"
+    },
+    {
+     "name": "BerExp_rand1",
+     "width": 8,
+     "c": "uint8_t"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "valid",
+     "width": 1,
+     "c": "return"
+    },
+    {
+     "name": "result",
+     "width": 32,
+     "c": "int *",
+     "signed": true,
+     "only_if": "valid"
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/SamplerZ.tex"
+    ],
+    "rtl": [
+     "algorithms/SamplerZ.tex",
+     "ip/floating_point_add.xci",
+     "ip/floating_point_subtract.xci",
+     "ip/floating_point_multiply.xci",
+     "ip/floating_point_fp2i.xci",
+     "ip/floating_point_i2fp.xci",
+     "ip/pg060_excerpt.txt"
+    ]
+   }
+  }
+ },
+ "reference_code": {
+  "BaseSampler": [
+   "reference_c/BaseSampler.c"
+  ],
+  "ApproxExp": [
+   "reference_c/ApproxExp.c"
+  ],
+  "BerExp": [
+   "reference_c/BerExp.c"
+  ],
+  "SamplerZ": [
+   "reference_c/SamplerZ.c"
+  ]
+ },
+ "attach_always": [
+  "algorithms/notation.tex",
+  "algorithms/constants.tex"
+ ]
+}

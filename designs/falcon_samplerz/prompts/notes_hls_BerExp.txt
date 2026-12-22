@@ -1,0 +1,2 @@
+BerExp receives two random bytes per call from SamplerZ. Compare random_byte0 with the top byte of z (bits 63:56). Only if they are equal, compare random_byte1 with the next byte of z (bits 55:48). The result is 1 if the first unequal random byte is smaller than the byte of z, and 0 otherwise (also 0 if both bytes are equal).
+Ensure constant latency in BerExp: the reduction of x modulo ln(2), the call to ApproxExp and the scaling of its result must take the same number of cycles for every input. Only the comparison with the random bytes may depend on the data.

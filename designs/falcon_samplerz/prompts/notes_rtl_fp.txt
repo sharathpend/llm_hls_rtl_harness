@@ -1,0 +1,4 @@
+Ensure that you optimize the design to use the Xilinx floating-point IP Cores provided as XCI files. These include a floating point addition IP, floating point subtraction IP, floating point multiplication IP, floating point to integer converter IP, and integer to floating point converter IP. They're all 5 cycle latency IP's. You do not need to use all IP's provided. I also attach documentation on these IP's.
+Ensure the IP module names from XCI files match exactly what is instantiated in the generated Verilog.
+Ensure IP's AXI-stream optional handshake ports (if enabled by chosen config) are handled explicitly in RTL (no floating optional ports).
+Remember that the "floating_point_fp2i" Floating Point to Integer IP defaults to "Round to Nearest Even" mode, which means it doesn't floor/truncate. Ensure this doesn't impact the accuracy of your code's floor operations.
