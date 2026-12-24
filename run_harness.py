@@ -58,8 +58,7 @@ def parse(argv):
     g.add_argument("--flow", choices=["hls", "rtl"], required=True)
     g.add_argument(
         "--target",
-        default="SamplerZ",
-        help="what to generate: a target of design.json (default SamplerZ: all four modules)",
+        help="what to generate: a target of design.json (default: its last one, with all modules)",
     )
     g.add_argument(
         "--given",
@@ -235,6 +234,7 @@ def wait_for_user(top):
 def main(argv=None):
     a = parse(argv)
     design = Design(a.design)
+    a.target = a.target or list(design.targets)[-1]
     if a.target not in design.targets:
         raise SystemExit("Unknown target %s; the design has %s" % (a.target, ", ".join(design.targets)))
     modules = design.targets[a.target]

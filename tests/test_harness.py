@@ -18,6 +18,7 @@ import io
 import json
 import os
 import shutil
+import socketserver
 import sys
 import tempfile
 import threading
@@ -139,6 +140,14 @@ def mutant(a, tmp, flow, case):
         if r["verdict"] not in allowed:
             bad.append("%s: %s, expected %s" % (m, r["verdict"], " or ".join(map(str, allowed))))
     return name, flow, bad
+
+
+class LocalServer(http.server.ThreadingHTTPServer):
+    """Without the host name lookup of HTTPServer, which can make macOS ask for access to the local network."""
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class FakeModel(http.server.BaseHTTPRequestHandler):
@@ -325,7 +334,7 @@ def loop_tests(a, tmp):
     )
 
     # Provider, retries, ledger, budget and call limit, with the fake server.
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeModel)
+    srv = LocalServer(("127.0.0.1", 0), FakeModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     os.environ["FAKE_KEY"] = "test"
     waits, real_sleep = [], run_harness.time.sleep

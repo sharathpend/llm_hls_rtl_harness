@@ -1,0 +1,24 @@
+% Algorithm 9 of FIPS 203 (Section 4.3).
+% Requires \usepackage{algorithm,algpseudocode}. Notation: notation.tex. Constants: constants.tex.
+
+\begin{algorithm}
+\caption{$\mathrm{NTT}(f)$}
+\begin{algorithmic}[1]
+\Require array $f \in \mathbb{Z}_q^{256}$ \Comment{the coefficients of the input polynomial}
+\Ensure array $\hat{f} \in \mathbb{Z}_q^{256}$ \Comment{the coefficients of the NTT of the input polynomial}
+\State $\hat{f} \gets f$ \Comment{will compute in place on a copy of the input array}
+\State $i \gets 1$
+\For{($len \gets 128$; $len \ge 2$; $len \gets len/2$)}
+  \For{($start \gets 0$; $start < 256$; $start \gets start + 2 \cdot len$)}
+    \State $zeta \gets \zeta^{\mathrm{BitRev}_7(i)} \bmod q$
+    \State $i \gets i + 1$
+    \For{($j \gets start$; $j < start + len$; $j \gets j + 1$)}
+      \State $t \gets zeta \cdot \hat{f}[j + len]$ \Comment{steps 8--10 done modulo $q$}
+      \State $\hat{f}[j + len] \gets \hat{f}[j] - t$
+      \State $\hat{f}[j] \gets \hat{f}[j] + t$
+    \EndFor
+  \EndFor
+\EndFor
+\State \Return $\hat{f}$
+\end{algorithmic}
+\end{algorithm}

@@ -54,8 +54,15 @@ class Design:
         notes = lambda p: port(p) + (
             " (IEEE 754 double)" if p["c"] == "double" else " (signed)" if p.get("signed") else ""
         )
-        return "%s (%s.v) - Inputs: clk, rst_n, start, %s. Outputs: done, %s." % (
-            m, m, ", ".join(notes(p) for p in s["inputs"]), ", ".join(notes(p) for p in s["outputs"]),
+        ins, outs = [notes(p) for p in s["inputs"]], [notes(p) for p in s["outputs"]]
+        for q in s.get("memories", []):
+            a, w = (q["depth"] - 1).bit_length() - 1, q["width"] - 1
+            for x in "ab":
+                ins.append("%s_rdata_%s [%d:0]" % (q["name"], x, w))
+                outs += ["%s_addr_%s [%d:0]" % (q["name"], x, a), "%s_we_%s" % (q["name"], x)]
+                outs.append("%s_wdata_%s [%d:0]" % (q["name"], x, w))
+        return "%s (%s.v) - Inputs: %s. Outputs: %s." % (
+            m, m, ", ".join(["clk", "rst_n", "start"] + ins), ", ".join(["done"] + outs),
         )  # fmt: skip
 
     def attached(self, flow, todo):

@@ -1,0 +1,170 @@
+{
+ "name": "ML-KEM NTT",
+ "part": "xczu7ev-ffvc1156-2-e",
+ "clock_ns": 10,
+ "targets": {
+  "ModMul": [
+   "ModMul"
+  ],
+  "Butterfly": [
+   "ModMul",
+   "Butterfly"
+  ],
+  "NTT": [
+   "ModMul",
+   "Butterfly",
+   "NTT"
+  ],
+  "NTT_INTT": [
+   "ModMul",
+   "Butterfly",
+   "NTT",
+   "INTT"
+  ]
+ },
+ "modules": {
+  "ModMul": {
+   "uses": [],
+   "latency_slack": 0,
+   "inputs": [
+    {
+     "name": "a",
+     "width": 12,
+     "c": "uint16_t"
+    },
+    {
+     "name": "b",
+     "width": 12,
+     "c": "uint16_t"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "r",
+     "width": 12,
+     "c": "return"
+    }
+   ],
+   "attach": {
+    "hls": [],
+    "rtl": []
+   }
+  },
+  "Butterfly": {
+   "uses": [
+    "ModMul"
+   ],
+   "latency_slack": 0,
+   "inputs": [
+    {
+     "name": "a",
+     "width": 12,
+     "c": "uint16_t"
+    },
+    {
+     "name": "b",
+     "width": 12,
+     "c": "uint16_t"
+    },
+    {
+     "name": "zeta",
+     "width": 12,
+     "c": "uint16_t"
+    },
+    {
+     "name": "inverse",
+     "width": 1,
+     "c": "uint8_t"
+    }
+   ],
+   "outputs": [
+    {
+     "name": "out_a",
+     "width": 12,
+     "c": "uint16_t *"
+    },
+    {
+     "name": "out_b",
+     "width": 12,
+     "c": "uint16_t *"
+    }
+   ],
+   "attach": {
+    "hls": [],
+    "rtl": []
+   }
+  },
+  "NTT": {
+   "uses": [
+    "ModMul",
+    "Butterfly"
+   ],
+   "latency_slack": 0,
+   "timeout_cycles": 60000,
+   "reset_idle": 15000,
+   "inputs": [],
+   "outputs": [],
+   "memories": [
+    {
+     "name": "f",
+     "width": 12,
+     "depth": 256,
+     "c": "uint16_t"
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/NTT.tex"
+    ],
+    "rtl": [
+     "algorithms/NTT.tex"
+    ]
+   }
+  },
+  "INTT": {
+   "uses": [
+    "ModMul",
+    "Butterfly"
+   ],
+   "latency_slack": 0,
+   "timeout_cycles": 60000,
+   "reset_idle": 15000,
+   "inputs": [],
+   "outputs": [],
+   "memories": [
+    {
+     "name": "f",
+     "width": 12,
+     "depth": 256,
+     "c": "uint16_t"
+    }
+   ],
+   "attach": {
+    "hls": [
+     "algorithms/INTT.tex"
+    ],
+    "rtl": [
+     "algorithms/INTT.tex"
+    ]
+   }
+  }
+ },
+ "reference_code": {
+  "ModMul": [
+   "reference_c/ntt.c"
+  ],
+  "Butterfly": [
+   "reference_c/ntt.c"
+  ],
+  "NTT": [
+   "reference_c/ntt.c"
+  ],
+  "INTT": [
+   "reference_c/ntt.c"
+  ]
+ },
+ "attach_always": [
+  "algorithms/notation.tex",
+  "algorithms/constants.tex"
+ ]
+}

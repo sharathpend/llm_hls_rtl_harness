@@ -1,0 +1,11 @@
+% Notation used by the ML-KEM number-theoretic transforms.
+% Source: FIPS 203, Sections 2.3, 2.4 and 4.3.
+
+$\mathbb{Z}_q$ is the ring of integers modulo $q$. Its elements are represented by the integers $0, 1, \ldots, q-1$.
+All additions, subtractions and multiplications of coefficients are carried out modulo $q$.
+
+$R_q = \mathbb{Z}_q[X]/(X^{256}+1)$. A polynomial $f = f_0 + f_1 X + \cdots + f_{255} X^{255}$ is stored as the array
+of its coefficients, $f[j] = f_j$. $T_q$ is the image of $R_q$ under the number-theoretic transform. An element
+$\hat{f}$ of $T_q$ is also stored as an array of $256$ integers modulo $q$.
+
+$\mathrm{BitRev}_7(i)$ is the integer obtained by reversing the seven bits of $i \in \{0, \ldots, 127\}$.

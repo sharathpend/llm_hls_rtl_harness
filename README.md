@@ -1,7 +1,8 @@
 # LLM Harness for HLS and RTL Generation
 API based LLM harness to build HLS and RTL from similar 2-level prompting framework.
 
-Demonstrated on the discrete Gaussian sampler (SamplerZ) of [Falcon (FN-DSA)](https://falcon-sign.info/).
+Demonstrated on the discrete Gaussian sampler (SamplerZ) of [Falcon (FN-DSA)](https://falcon-sign.info/). A second
+design holds the number-theoretic transforms of [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final).
 
 ## How it works
 1. The **Level-1 prompt** describes the task: the algorithm, the reference C code, the module interfaces and
@@ -15,7 +16,7 @@ The model never sees a testbench. It sees the log, which shows failing inputs, e
 intermediate values.
 
 ## Designs
-`designs/falcon_samplerz` has four modules. Each target generates a module and everything below it:
+`designs/falcon_samplerz` is the default design. It has four modules. Each target generates a module and everything below it:
 
 | Target | Modules generated |
 |---|---|
@@ -26,6 +27,18 @@ intermediate values.
 
 One call of SamplerZ is one trial of the rejection loop. All random bits are inputs, so every output is
 reproducible. The RTL designs use five AMD floating-point IP cores (`ip/*.xci`, 5 cycles each).
+
+`designs/mlkem_ntt` (`--design designs/mlkem_ntt`) has the transforms of ML-KEM, Algorithms 9 and 10 of FIPS 203:
+
+| Target | Modules generated |
+|---|---|
+| `ModMul` | ModMul |
+| `Butterfly` | ModMul, Butterfly |
+| `NTT` | ModMul, Butterfly, NTT |
+| `NTT_INTT` (default) | ModMul, Butterfly, NTT, INTT |
+
+The polynomial is an array in HLS and an external dual-port RAM in RTL. The transforms work in place. The Level-2
+prompts are the same files as those of SamplerZ. This design uses no IP cores and needs no PG060.
 
 ## Prompts
 The complete prompts are text files in `designs/falcon_samplerz/prompts`:
@@ -170,6 +183,11 @@ every seed. The random part depends on `--seed`.
 
 This is a functional check. It does not show that a design is free of side channels.
 
+ML-KEM (`designs/mlkem_ntt/model.py`): ModMul has 522 vectors, with large products just beside a multiple of q.
+Butterfly has 1,060, with sums and differences just beside 0 and q. NTT and INTT have 60 polynomials each: constant,
+single coefficient, structured, small, and random. The RAM model returns X if both ports use an address that one of
+them writes, and the write enables must be low while no call is running.
+
 ## Quick check
 `--sim quick` uses `ip/fp_ip_models.v`, simple models of the five IP cores, instead of the real ones. It runs no
 synthesis, and it reports no latency for HLS. Use it for a first look, and `--sim xilinx` for results.
@@ -182,6 +200,7 @@ No test calls a model:
     python3 tests/test_harness.py     # known-good designs, designs with one bug each, and the main loop
     python3 tests/test_harness.py --hls-include DIR    # also HLS; DIR has ap_int.h
     python3 tests/test_harness.py --sim xilinx         # the same designs with Vitis HLS and Vivado (slow)
+    python3 tests/test_mlkem.py       # the ML-KEM design: golden model, known-good designs, designs with one bug each
     python3 tests/test_gemini.py      # Gemini provider against a local fake server; needs google-genai
 
 The designs in `tests/good` exist only for these tests. The RTL ones for ApproxExp, BerExp and SamplerZ are
@@ -193,6 +212,7 @@ Copy the structure of `designs/falcon_samplerz`:
 - `design.json`: modules with ports, hierarchy, allowed latency spread and attached files, and the targets
 - `model.py`: a function `vectors(module, seed)` that returns the inputs and expected outputs
 - `prompts/`: the Level-1 prompts and the notes of each module. The Level-2 prompts can stay as they are.
+- `memories` in `design.json`: arrays that a module reads and writes in place (see `designs/mlkem_ntt`)
 - `headers/`, `algorithms/`, `reference_c/`, `ip/`: files that are attached to the prompts
 
 RTL modules use the ports `clk`, `rst_n`, `start` and `done`, plus the inputs and outputs of `design.json`.

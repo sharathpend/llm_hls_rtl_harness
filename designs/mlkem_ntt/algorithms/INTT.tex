@@ -1,0 +1,25 @@
+% Algorithm 10 of FIPS 203 (Section 4.3).
+% Requires \usepackage{algorithm,algpseudocode}. Notation: notation.tex. Constants: constants.tex.
+
+\begin{algorithm}
+\caption{$\mathrm{NTT}^{-1}(\hat{f})$}
+\begin{algorithmic}[1]
+\Require array $\hat{f} \in \mathbb{Z}_q^{256}$ \Comment{the coefficients of input NTT representation}
+\Ensure array $f \in \mathbb{Z}_q^{256}$ \Comment{the coefficients of the inverse NTT of the input}
+\State $f \gets \hat{f}$ \Comment{will compute in place on a copy of the input array}
+\State $i \gets 127$
+\For{($len \gets 2$; $len \le 128$; $len \gets 2 \cdot len$)}
+  \For{($start \gets 0$; $start < 256$; $start \gets start + 2 \cdot len$)}
+    \State $zeta \gets \zeta^{\mathrm{BitRev}_7(i)} \bmod q$
+    \State $i \gets i - 1$
+    \For{($j \gets start$; $j < start + len$; $j \gets j + 1$)}
+      \State $t \gets f[j]$
+      \State $f[j] \gets t + f[j + len]$ \Comment{steps 9--10 done modulo $q$}
+      \State $f[j + len] \gets zeta \cdot (f[j + len] - t)$
+    \EndFor
+  \EndFor
+\EndFor
+\State $f \gets f \cdot 3303 \bmod q$ \Comment{multiply every entry by $3303 \equiv 128^{-1} \bmod q$}
+\State \Return $f$
+\end{algorithmic}
+\end{algorithm}

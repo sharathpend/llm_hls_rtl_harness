@@ -7,4 +7,6 @@
   available at https://falcon-sign.info/.
 - `designs/falcon_samplerz/ip/*.xci`: configuration files of the AMD Floating-Point Operator v7.1, written by Vivado
   2023.2. The IP core itself is part of Vivado and is not included.
+- `designs/mlkem_ntt/algorithms/`: Algorithms 9 and 10, notation and constants, written in LaTeX after FIPS 203 (NIST).
+  The reference C code of that design was written for this repository.
 - AMD PG060 (the guide of that IP core) and the `ap_int.h` headers of Vitis HLS are not included.

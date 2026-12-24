@@ -165,9 +165,11 @@ def rtl_label(design, module, log, token):
 
 def rtl_quick(design, module, build, token, opt):
     src = [m + ".v" for m in closure(design, module)]
-    shutil.copy(design.file(design.d["ip_models"]), os.path.join(build, "fp_ip_models.v"))
+    if design.d.get("ip_models"):
+        shutil.copy(design.file(design.d["ip_models"]), os.path.join(build, "fp_ip_models.v"))
+        src.append("fp_ip_models.v")
     exe = module + ".vvp"
-    cmd = "iverilog -g2012 -o %s -s %s_tb %s_tb.v %s fp_ip_models.v" % (exe, module, module, " ".join(src))
+    cmd = "iverilog -g2012 -o %s -s %s_tb %s_tb.v %s" % (exe, module, module, " ".join(src))
     rc, out, dt, to = run_cmd(cmd, build, opt)
     if to:
         return "tool_timeout", out, dt, ""
@@ -181,18 +183,23 @@ def rtl_quick(design, module, build, token, opt):
 
 def rtl_xilinx(design, modules, build, tokens, opt):
     """One Vivado project for all modules, because generating the IP cores takes the longest."""
-    ipdir = os.path.join(build, "ip")
-    os.makedirs(ipdir, exist_ok=True)
-    for x in sorted(os.listdir(design.file(design.d["ip_dir"]))):
-        if x.endswith(".xci"):
-            shutil.copy(design.file(design.d["ip_dir"], x), ipdir)
+    ip = []
+    if design.d.get("ip_dir"):
+        ipdir = os.path.join(build, "ip")
+        os.makedirs(ipdir, exist_ok=True)
+        for x in sorted(os.listdir(design.file(design.d["ip_dir"]))):
+            if x.endswith(".xci"):
+                shutil.copy(design.file(design.d["ip_dir"], x), ipdir)
+        ip = [
+            "foreach x [glob ./ip/*.xci] { import_ip $x }",
+            "catch { upgrade_ip [get_ips] -quiet }",
+            "generate_target simulation [get_ips]",
+        ]
     need = [m for m in design.modules if any(m in closure(design, t) for t in modules)]
     tcl = [
         "set_param general.maxThreads %d" % opt.threads,
         "create_project -force proj ./proj -part %s" % design.d["part"],
-        "foreach x [glob ./ip/*.xci] { import_ip $x }",
-        "catch { upgrade_ip [get_ips] -quiet }",
-        "generate_target simulation [get_ips]",
+        *ip,
         # Compile every design file. In the default mode, Vivado silently drops a file it cannot parse,
         # and the log then only says "Module not found".
         "set_property source_mgmt_mode None [current_project]",

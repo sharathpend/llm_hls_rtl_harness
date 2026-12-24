@@ -14,7 +14,7 @@ import threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [ROOT, os.path.join(ROOT, "tests")]
 import run_harness  # noqa: E402
-from test_harness import GOOD, answer  # noqa: E402
+from test_harness import GOOD, LocalServer, answer  # noqa: E402
 
 try:
     from google import genai  # noqa: F401
@@ -45,7 +45,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
 
 
 def main():
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+    srv = LocalServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     os.environ["GOOGLE_GEMINI_BASE_URL"] = "http://127.0.0.1:%d" % srv.server_port
     os.environ["FAKE_KEY"] = "test"
