@@ -27,6 +27,19 @@ intermediate values.
 One call of SamplerZ is one trial of the rejection loop. All random bits are inputs, so every output is
 reproducible. The RTL designs use five AMD floating-point IP cores (`ip/*.xci`, 5 cycles each).
 
+## Prompts
+The complete prompts are text files in `designs/falcon_samplerz/prompts`:
+
+| File | Contents |
+|---|---|
+| `level1_hls.txt`, `level1_rtl.txt` | Level-1 prompts |
+| `notes_*.txt` | algorithm-specific and interface notes, inserted into the Level-1 prompt for the requested modules |
+| `level2_hls.txt`, `level2_rtl.txt` | Level-2 prompts |
+| `log_only_hls.txt`, `log_only_rtl.txt` | the prompt of `--feedback log`, which only attaches the log |
+| `return_format_*.txt` | how the model returns its files |
+
+`--dry-run` writes the assembled Level-1 prompt with all attached files.
+
 ## Requirements
 - Python 3.9 or later. Only the `anthropic` and `gemini` providers need a package (`pip install anthropic` or
   `pip install google-genai`).
@@ -62,17 +75,47 @@ Useful options (`--help` lists all):
 | Option | Meaning |
 |---|---|
 | `--feedback level2\|log\|none` | Level-2 prompt and log, log only, or a single call |
+| `--extra-log constants` | after a failure, also attach `constants.log` (see below) |
+| `--start-from DIR` | use the first answers of an earlier invocation again, to compare kinds of feedback |
 | `--runs`, `--max-iters` | independent runs, and model calls per run |
 | `--given DIR` | finished submodules: attached to the prompt, not generated again |
 | `--budget-usd`, `--max-calls`, `--min-interval` | limits on cost, calls and rate |
+| `--pause` | after every failed call, wait for a file `continue` or `stop` in the output folder |
+| `--max-credit-rate` | stop if the provider reports more credits per USD than this |
+| `--price-cached`, `--long-prompt` | prices of cached input tokens and of long prompts |
+| `--effort`, `--service-tier` | thinking or effort level; Gemini tier, for example `flex` |
+| `--retries`, `--sim-lock` | new tries when the service is busy; one simulation at a time over several harnesses |
 | `--extra JSON` | more request fields, for example thinking settings |
 | `--seed` | seed of the random test vectors |
 | `--cosim` | HLS: also run C/RTL cosimulation |
 
+**Extra logs.** `--extra-log` adds logs about the generated code as separate files next to the simulation log. The
+prompts stay the same. `constants` lists every integer constant above 32 bits in the other base, and 64-bit
+hexadecimal constants also as an IEEE 754 double. It adds a note if a value is close to a number in the attached
+specification but not equal to it, or if an integer does not appear there. It never prints the expected value. A note
+is a hint, not a verdict: a design can derive its own constants. To add a log, write a function in
+`llmhls/checks.py` and enter it in `CHECKS`.
+
+**Compare kinds of feedback.** Generate the first designs once, and repair the same designs with each kind of
+feedback. Add the provider, model, price, budget and simulation options to every command:
+
+    python3 run_harness.py --flow rtl --target SamplerZ --runs 10 --max-calls 10 --feedback none
+    python3 run_harness.py --flow rtl --target SamplerZ --runs 10 --max-iters 4 --max-calls 40 \
+        --feedback log --start-from runs/FIRST
+    python3 run_harness.py --flow rtl --target SamplerZ --runs 10 --max-iters 4 --max-calls 40 \
+        --feedback level2 --extra-log constants --start-from runs/FIRST
+
+`runs/FIRST` is the output folder of the first command. The first answer counts as one of the four iterations. A
+design that already passed needs no further call.
+
+**Double constants in Verilog.** The Level-2 RTL prompt tells the model to write a double as `DOUBLE(0.1)`. The
+harness replaces it with the 64-bit hexadecimal constant before the simulation, so the files in `build/` are plain
+Verilog. The model still chooses the value.
+
 **Cost.** Prices are given per million tokens. Before each call, the harness adds the worst case (all output tokens
 used) to the total in `runs/ledger.jsonl` and stops if that passes the budget. The prices are your input, and
 providers may count tokens differently, so also set a limit in the provider's console. A call that times out is
-not sent again, because it may have been billed.
+not sent again, because it may have been billed. An answer that was cut off ends the invocation.
 
 **Generated code runs on your machine.** C simulation compiles and runs code written by a model. Use a machine or
 an account where that is acceptable.
@@ -138,6 +181,8 @@ No test calls a model:
     python3 tests/test_fairness.py    # correct designs with another order of operations are not rejected
     python3 tests/test_harness.py     # known-good designs, designs with one bug each, and the main loop
     python3 tests/test_harness.py --hls-include DIR    # also HLS; DIR has ap_int.h
+    python3 tests/test_harness.py --sim xilinx         # the same designs with Vitis HLS and Vivado (slow)
+    python3 tests/test_gemini.py      # Gemini provider against a local fake server; needs google-genai
 
 The designs in `tests/good` exist only for these tests. The RTL ones for ApproxExp, BerExp and SamplerZ are
 behavioral and cannot be synthesized.

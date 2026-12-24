@@ -58,6 +58,17 @@ class Design:
             m, m, ", ".join(notes(p) for p in s["inputs"]), ", ".join(notes(p) for p in s["outputs"]),
         )  # fmt: skip
 
+    def attached(self, flow, todo):
+        """The files that go with the first prompt, without the headers."""
+        files = list(self.d["reference_code"][todo[-1]]) + list(self.d["attach_always"])
+        for m in todo:
+            files += [a for a in self.modules[m]["attach"][flow] if a not in files]
+        return files
+
+    def specification(self, flow, todo):
+        """Text of the attached algorithms and reference code, without the IP files."""
+        return "\n".join(read(self.file(f)) for f in self.attached(flow, todo) if not f.startswith("ip/"))
+
     def first_prompt(self, flow, target, given=(), ip_doc=True):
         todo = [m for m in self.targets[target] if m not in given]
         t = self.prompt_file("level1_%s.txt" % flow)
@@ -78,9 +89,7 @@ class Design:
             ("example", todo[-1]),
         ):
             t = t.replace("{{%s}}\n" % key, val + "\n" if val else "").replace("{{%s}}" % key, val)
-        files = list(self.d["reference_code"][todo[-1]]) + list(self.d["attach_always"])
-        for m in todo:
-            files += [a for a in self.modules[m]["attach"][flow] if a not in files]
+        files = self.attached(flow, todo)
         if flow == "hls":
             files += ["headers/%s.h" % m for m in self.targets[target]]
         parts = [t]
@@ -101,7 +110,10 @@ class Design:
                     parts.append("=== Attached file: %s ===\n%s" % (f, code.rstrip()))
         return "\n\n".join(parts) + "\n"
 
-    def feedback_prompt(self, flow, mode, log, example):
+    def feedback_prompt(self, flow, mode, log, example, extra=()):
         head = self.prompt_file(("level2_%s.txt" if mode == "level2" else "log_only_%s.txt") % flow)
         fmt = self.prompt_file("return_format_%s.txt" % flow).replace("{{example}}", example)
-        return "%s\n\n%s\n\n=== Attached file: simulation.log ===\n%s\n" % (head, fmt, log)
+        text = "%s\n\n%s\n\n=== Attached file: simulation.log ===\n%s\n" % (head, fmt, log)
+        for name, body in dict(extra).items():
+            text += "\n=== Attached file: %s ===\n%s" % (name, body)
+        return text

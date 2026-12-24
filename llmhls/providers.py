@@ -1,5 +1,5 @@
 """Model providers. chat(messages) takes [{"role": "user"|"assistant", "text": ...}] and returns
-dict(text, input_tokens, output_tokens, stop, usage).
+dict(text, input_tokens, cached_tokens, output_tokens, stop, usage). input_tokens includes the cached ones.
 
 anthropic and gemini use the official Python packages. openai is any service with an OpenAI-compatible
 chat completions endpoint and needs no package. replay makes no call at all.
@@ -44,9 +44,12 @@ class Anthropic:
         with self.client.messages.stream(**kw) as s:
             r = s.get_final_message()
         text = "".join(b.text for b in r.content if b.type == "text")
+        cached = getattr(r.usage, "cache_read_input_tokens", None) or 0
+        written = getattr(r.usage, "cache_creation_input_tokens", None) or 0
         return dict(
             text=text,
-            input_tokens=r.usage.input_tokens,
+            input_tokens=r.usage.input_tokens + cached + written,
+            cached_tokens=cached,
             output_tokens=r.usage.output_tokens,
             stop=r.stop_reason,
             usage=r.usage.model_dump(mode="json"),
@@ -59,9 +62,16 @@ class Gemini:
         from google.genai import types
 
         self.types = types
-        self.client = genai.Client(api_key=key(a.key_env or "GEMINI_API_KEY"))
+        self.client = genai.Client(
+            api_key=key(a.key_env or "GEMINI_API_KEY"),
+            http_options={"api_version": "v1beta", "timeout": a.api_timeout * 1000},  # v1 has no preview models
+        )
         self.model = a.model
         self.config = dict(max_output_tokens=a.max_tokens, **(json.loads(a.extra) if a.extra else {}))
+        if a.effort:
+            self.config["thinking_config"] = {"thinking_level": a.effort}
+        if a.service_tier:
+            self.config["service_tier"] = a.service_tier
 
     def chat(self, messages):
         t = self.types
@@ -78,6 +88,7 @@ class Gemini:
         return dict(
             text=r.text or "",
             input_tokens=u.prompt_token_count or 0,
+            cached_tokens=u.cached_content_token_count or 0,
             output_tokens=(u.candidates_token_count or 0) + (u.thoughts_token_count or 0),
             stop=str(r.candidates[0].finish_reason) if r.candidates else "none",
             usage=u.model_dump(mode="json"),
@@ -112,10 +123,15 @@ class OpenAICompatible:
         return dict(
             text=c["message"].get("content") or "",
             input_tokens=u.get("prompt_tokens", 0),
+            cached_tokens=(u.get("prompt_tokens_details") or {}).get("cached_tokens") or 0,
             output_tokens=u.get("completion_tokens", 0),
             stop=c.get("finish_reason"),
             usage=u,
         )
+
+
+def saved_answer(text, stop):
+    return dict(text=text, input_tokens=0, cached_tokens=0, output_tokens=0, stop=stop, usage={})
 
 
 class Replay:
@@ -138,7 +154,7 @@ class Replay:
     def chat(self, messages):
         text = self.items[min(self.k, len(self.items) - 1)]
         self.k += 1
-        return dict(text=text, input_tokens=0, output_tokens=0, stop="replay", usage={})
+        return saved_answer(text, "replay")
 
 
 PROVIDERS = {"anthropic": Anthropic, "gemini": Gemini, "openai": OpenAICompatible}

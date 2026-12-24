@@ -19,15 +19,17 @@ cost of every call to runs/ledger.jsonl. Needs Python 3.9 or later, and Vitis HL
 """
 
 import argparse
+import contextlib
 import csv
 import datetime
+import fcntl
 import json
 import os
 import re
 import sys
 import time
 
-from llmhls import extract, providers, simulate
+from llmhls import checks, extract, providers, simulate
 from llmhls.design import Design, read
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -70,7 +72,20 @@ def parse(argv):
         default="level2",
         help="prompt after a failure: Level-2 prompt and log, log only, or no second call",
     )
+    g.add_argument(
+        "--extra-log",
+        choices=sorted(checks.CHECKS),
+        nargs="+",
+        default=[],
+        help="more logs about the generated code, attached after a failure as separate files (default none)",
+    )
     g.add_argument("--runs", type=int, default=1, help="independent runs")
+    g.add_argument(
+        "--start-from",
+        metavar="DIR",
+        help="output folder of an earlier invocation: its first answers and their simulation are used again, so "
+        "that several kinds of feedback start from the same designs",
+    )
     g.add_argument("--max-iters", type=int, default=5, help="model calls per run (default 5)")
     g = ap.add_argument_group("model")
     g.add_argument("--provider", choices=sorted(providers.PROVIDERS))
@@ -83,12 +98,27 @@ def parse(argv):
         default="max_tokens",
         help="openai provider: name of that field (some models need max_completion_tokens)",
     )
-    g.add_argument("--effort", help="anthropic provider: effort level")
+    g.add_argument("--effort", help="anthropic: effort level; gemini: thinking level")
+    g.add_argument(
+        "--service-tier",
+        help="gemini: tier of every call, for example flex; stop if a call was not billed at it",
+    )
     g.add_argument("--extra", metavar="JSON", help="more request fields, for example thinking settings")
     g.add_argument("--api-timeout", type=int, default=900, help="seconds to wait for an answer")
     g = ap.add_argument_group("limits")
     g.add_argument("--price-in", type=float, help="USD per million input tokens (0 for a free tier)")
     g.add_argument("--price-out", type=float, help="USD per million output tokens")
+    g.add_argument(
+        "--price-cached", type=float, help="USD per million cached input tokens (default: --price-in)"
+    )
+    g.add_argument(
+        "--long-prompt",
+        type=float,
+        nargs=3,
+        metavar=("TOKENS", "IN", "OUT"),
+        help="price factors of calls with more input tokens than this, for example 200000 2 1.5",
+    )
+    g.add_argument("--retries", type=int, default=3, help="new tries after a busy or failed service (default 3)")
     g.add_argument(
         "--budget-usd",
         type=float,
@@ -97,6 +127,16 @@ def parse(argv):
     )
     g.add_argument("--max-calls", type=int, default=10, help="model calls in this invocation (default 10)")
     g.add_argument("--min-interval", type=float, default=10.0, help="seconds between calls (default 10)")
+    g.add_argument(
+        "--pause",
+        action="store_true",
+        help="wait after every failed call until a file named continue or stop appears in the output folder",
+    )
+    g.add_argument(
+        "--max-credit-rate",
+        type=float,
+        help="stop if a call reports more credits_used per USD (at the given prices) than this",
+    )
     g = ap.add_argument_group("simulation")
     g.add_argument(
         "--sim",
@@ -107,6 +147,7 @@ def parse(argv):
     g.add_argument("--setup", default="", help="shell command that makes the tools available")
     g.add_argument("--threads", type=int, default=1, help="threads for Vivado (default 1)")
     g.add_argument("--sim-timeout", type=int, default=1800, help="seconds per tool run (default 1800)")
+    g.add_argument("--sim-lock", metavar="FILE", help="lock file: one simulation at a time over several harnesses")
     g.add_argument("--cosim", action="store_true", help="HLS: also run C/RTL cosimulation")
     g.add_argument(
         "--hls-include", default=os.environ.get("HLS_INCLUDE", ""), help="quick HLS: folder with ap_int.h"
@@ -132,9 +173,28 @@ def parse(argv):
     return a
 
 
-def call_with_retries(llm, messages):
-    """One model call. Only rate limits, server errors and network errors are tried again, three times."""
-    for attempt in range(4):
+def cost_usd(a, tokens_in, cached, tokens_out):
+    """Cost of one call at the given prices."""
+    fin, fout = 1.0, 1.0
+    if a.long_prompt and tokens_in > a.long_prompt[0]:
+        fin, fout = a.long_prompt[1:]
+    price_cached = a.price_in if a.price_cached is None else a.price_cached
+    return (((tokens_in - cached) * a.price_in + cached * price_cached) * fin + tokens_out * a.price_out * fout) / 1e6
+
+
+@contextlib.contextmanager
+def one_at_a_time(path):
+    if not path:
+        yield
+        return
+    with open(path, "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        yield
+
+
+def call_with_retries(llm, messages, retries):
+    """One model call. Only rate limits, server errors and network errors are tried again."""
+    for attempt in range(retries + 1):
         try:
             return llm.chat(messages), None
         except Exception as e:
@@ -145,10 +205,31 @@ def call_with_retries(llm, messages):
             final = (
                 timed_out or daily or (isinstance(code, int) and 400 <= code < 500 and code not in (408, 429))
             )
-            if final or attempt == 3:
+            if final or attempt == retries:
                 return None, err
-            say("  call failed (%s); next try in %d s" % (err[:300], 60 * (attempt + 1)))
-            time.sleep(60 * (attempt + 1))
+            wait = min(600, 60 * (attempt + 1))
+            say("  call failed (%s); next try in %d s" % (err[:300], wait))
+            time.sleep(wait)
+
+
+def cut_off(text, stop):
+    """True if the answer reached the output limit, or ends inside a code block."""
+    fences = sum(bool(re.match(r"\s*(`{3,}|~{3,})", line)) for line in text.split("\n"))
+    closed = re.search(r"\n\s*(`{3,}|~{3,})\s*$", text)  # ends with a closing fence whose opening one is missing
+    return bool(re.search(r"max_tokens|length", str(stop), re.I)) or (fences % 2 == 1 and not closed)
+
+
+def wait_for_user(top):
+    """Return True when the file top/continue appears, False for top/stop. The file is removed."""
+    say("PAUSED: create the file continue or stop in %s" % top)
+    while True:
+        for name in ("stop", "continue"):
+            p = os.path.join(top, name)
+            if os.path.exists(p):
+                os.remove(p)
+                say("found the file %s" % name)
+                return name == "continue"
+        time.sleep(5)
 
 
 def main(argv=None):
@@ -199,7 +280,6 @@ def main(argv=None):
         return 0
 
     llm = providers.Replay(a.replay, names) if offline else providers.PROVIDERS[a.provider](a)
-    price = (0.0, 0.0) if offline else (a.price_in, a.price_out)
     ledger = os.path.join(a.out, "ledger.jsonl")
     if not offline:
         say("spent so far: $%.4f of $%.2f" % (spent_usd(ledger), a.budget_usd))
@@ -214,8 +294,18 @@ def main(argv=None):
         "output_tokens",
         "stop",
         "usd",
+        "cached_tokens",
     ]
     rows.writerow(head)
+
+    earlier = {}
+    if a.start_from:
+        with open(os.path.join(a.start_from, "results.csv"), newline="") as f:
+            earlier = {int(r["run"]): r for r in csv.DictReader(f) if r["iter"] == "1"}
+        for run in range(1, a.runs + 1):
+            old = os.path.join(a.start_from, "run_%02d" % run, "iter_01")
+            if run not in earlier or read(os.path.join(old, "prompt.txt")) != first:
+                raise SystemExit("--start-from: run %d is missing, or its first prompt differs" % run)
 
     calls, last, summary, stopped, t0 = 0, 0.0, [], None, time.time()
     for run in range(1, a.runs + 1):
@@ -232,50 +322,63 @@ def main(argv=None):
             usd=0.0,
         )
         for it in range(1, (1 if a.feedback == "none" else a.max_iters) + 1):
-            if calls >= a.max_calls:
+            saved = earlier.get(run) if it == 1 else None
+            if not saved and calls >= a.max_calls:
                 stopped = "max_calls"
                 break
-            # Worst case of the next call: three characters per input token, all output tokens used.
-            worst = (sum(len(m["text"]) for m in messages) / 3.0 * price[0] + a.max_tokens * price[1]) / 1e6
-            if not offline and spent_usd(ledger) + worst > a.budget_usd:
+            # Worst case of the next call: 2.5 characters per input token, nothing cached, all output tokens used.
+            size = sum(len(m["text"]) for m in messages) / 2.5
+            worst = 0.0 if offline or saved else cost_usd(a, size, 0, a.max_tokens)
+            if worst and spent_usd(ledger) + worst > a.budget_usd:
                 stopped = "budget"
                 say("the next call could cost up to $%.4f, which would pass the budget" % worst)
                 break
-            if not offline and last:
+            if not offline and last and not saved:
                 time.sleep(max(0.0, a.min_interval - (time.time() - last)))
             here = os.path.join(top, "run_%02d" % run, "iter_%02d" % it)
             os.makedirs(here)
             write(os.path.join(here, "prompt.txt"), messages[-1]["text"])
             say("run %d, iteration %d: %s" % (run, it, label))
             t1, when = time.time(), datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            r, err = call_with_retries(llm, messages)
+            old = os.path.join(a.start_from, "run_%02d" % run, "iter_01") if saved else ""
+            if saved:
+                say("  first answer and simulation from %s" % old)
+                r, err = providers.saved_answer(read(os.path.join(old, "response.txt")), saved["stop"]), None
+            else:
+                r, err = call_with_retries(llm, messages, a.retries)
             last = time.time()
             if r is None:
                 write(os.path.join(here, "api_error.txt"), err + "\n")
                 say("  call failed: %s" % err[:300])
                 stopped = "api_error"
                 break
-            calls += 1
-            usd = (r["input_tokens"] * price[0] + r["output_tokens"] * price[1]) / 1e6
-            if not offline:
+            calls += not saved
+            paid = not offline and not saved
+            usd = cost_usd(a, r["input_tokens"], r["cached_tokens"], r["output_tokens"]) if paid else 0.0
+            if paid:
                 entry = dict(time=stamp, model=label, flow=a.flow, target=a.target, run=run, iter=it)
-                entry.update(input_tokens=r["input_tokens"], output_tokens=r["output_tokens"], usd=usd)
+                entry.update({k: r[k] for k in ("input_tokens", "cached_tokens", "output_tokens")}, usd=usd)
                 with open(ledger, "a") as f:
                     f.write(json.dumps(entry) + "\n")
                 write(os.path.join(here, "usage.json"), json.dumps(r["usage"], indent=1))
                 say(
-                    "  %.0f s, %d tokens in, %d out, $%.4f, stop: %s"
-                    % (last - t1, r["input_tokens"], r["output_tokens"], usd, r["stop"])
+                    "  %.0f s, %d tokens in (%d cached), %d out, $%.4f, stop: %s"
+                    % (last - t1, r["input_tokens"], r["cached_tokens"], r["output_tokens"], usd, r["stop"])
                 )
             write(os.path.join(here, "response.txt"), r["text"])
 
-            got = extract.extract_files(r["text"], names)
+            got, notes = extract.convert_doubles(extract.extract_files(r["text"], names))
             files.update(got)
             missing = [n for n in required if n not in files]
-            log = ""
-            if re.search(r"max_tokens|length", str(r["stop"]), re.I):
-                log = "[harness] The response was cut off at the output token limit.\n"
-            if missing:
+            log = "".join("[harness] %s\n" % n for n in notes)
+            cut = cut_off(r["text"], r["stop"])
+            if cut:
+                log += "[harness] The response was cut off at the output token limit.\n"
+                say("WARNING: the answer was cut off; complete files: %s" % (" ".join(sorted(got)) or "none"))
+            if saved:
+                res = {m: dict(verdict=saved["verdict_" + m], latency=saved["latency_" + m], seconds=0.0) for m in modules}
+                log = read(os.path.join(old, "feedback.log"))
+            elif missing:
                 res = {
                     m: dict(
                         verdict="missing_file" if design.required(a.flow, [m])[0] in missing else "not_run",
@@ -287,13 +390,18 @@ def main(argv=None):
                 log += "[harness] Missing files: %s. No simulation was run.\n" % ", ".join(missing)
             else:
                 say("  simulating %s" % ", ".join(modules))
-                res = simulate.simulate(
-                    design, a.flow, dict(files), modules, os.path.join(here, "build"), opt
-                )
+                with one_at_a_time(a.sim_lock):
+                    res = simulate.simulate(
+                        design, a.flow, dict(files), modules, os.path.join(here, "build"), opt
+                    )
                 for m, x in res.items():
                     write(os.path.join(here, "simulation_%s.log" % m), x["log"])
                 log += simulate.feedback_log(res)
             write(os.path.join(here, "feedback.log"), log)
+            generated = {n: t for n, t in files.items() if n in names}
+            extra = {c + ".log": checks.CHECKS[c](generated, design.specification(a.flow, todo)) for c in a.extra_log}
+            for n, t in extra.items():
+                write(os.path.join(here, n), t)
             passed = all(x["verdict"] == "pass" for x in res.values())
             for m, x in res.items():
                 say("  %-12s %s%s" % (m, x["verdict"], ", latency " + x["latency"] if x["latency"] else ""))
@@ -301,7 +409,8 @@ def main(argv=None):
             row = [run, it, when, "%.1f" % (last - t1), " ".join(sorted(got)), " ".join(missing), int(passed)]
             row += [res[m]["verdict"] for m in modules] + [res[m]["latency"] for m in modules]
             rows.writerow(
-                row + ["%.1f" % sim_s, r["input_tokens"], r["output_tokens"], r["stop"], "%.5f" % usd]
+                row
+                + ["%.1f" % sim_s, r["input_tokens"], r["output_tokens"], r["stop"], "%.5f" % usd, r["cached_tokens"]]
             )
             table.flush()
             rec["iterations"].append({m: x["verdict"] for m, x in res.items()})
@@ -313,12 +422,29 @@ def main(argv=None):
                 ("usd", usd),
             ):
                 rec[k] = round(rec[k] + v, 5)
+            tier = str(r["usage"].get("service_tier")).lower() if isinstance(r["usage"], dict) else "none"
+            if paid and a.service_tier and tier != a.service_tier:
+                say("WARNING: billed at the tier %s, not %s. The real cost can be higher." % (tier, a.service_tier))
+                stopped = "service_tier"
             if passed:
                 rec["passed"] = True
                 break
+            if stopped:
+                break
+            credits = r["usage"].get("credits_used") if isinstance(r["usage"], dict) else None
+            if a.max_credit_rate and credits and usd and credits / usd > a.max_credit_rate:
+                say("credits per USD: %.0f, limit %.0f" % (credits / usd, a.max_credit_rate))
+                stopped = "credit_rate"
+                break
+            if cut and not offline:
+                stopped = "cut_off"  # a repeated call would most likely be cut off again
+                break
+            if a.pause and it < a.max_iters and a.feedback != "none" and not wait_for_user(top):
+                stopped = "user"
+                break
             messages.append({"role": "assistant", "text": r["text"]})
             messages.append(
-                {"role": "user", "text": design.feedback_prompt(a.flow, a.feedback, log, todo[-1])}
+                {"role": "user", "text": design.feedback_prompt(a.flow, a.feedback, log, todo[-1], extra)}
             )
         if rec["iterations"] or stopped == "api_error":
             summary.append(rec)

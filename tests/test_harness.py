@@ -25,7 +25,7 @@ import threading
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import run_harness  # noqa: E402
-from llmhls import simulate  # noqa: E402
+from llmhls import checks, extract, simulate  # noqa: E402
 from llmhls.design import Design, read  # noqa: E402
 
 GOOD = {f: os.path.join(ROOT, "tests", "good", f) for f in ("hls", "rtl")}
@@ -153,7 +153,7 @@ class FakeModel(http.server.BaseHTTPRequestHandler):
         code = item if isinstance(item, int) else 200
         ans = {"error": "x"} if code != 200 else {
             "choices": [{"message": {"content": item}, "finish_reason": "stop"}],
-            "usage": {"prompt_tokens": 1000, "completion_tokens": 2000},
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 2000, "credits_used": 30},
         }  # fmt: skip
         data = json.dumps(ans).encode()
         self.send_response(code)
@@ -211,6 +211,90 @@ def loop_tests(a, tmp):
         "log feedback: no Level-2 text; stops at --max-iters",
         rc == 1 and len(s["runs"][0]["iterations"]) == 3 and "common pitfalls" not in prompt,
     )
+    yield check("no extra log by default", "constants.log" not in prompt)
+    rc, top, _ = quiet_run(base + ["--extra-log", "constants", "--replay", bad, good])
+    prompt = read(os.path.join(top, "run_01", "iter_02", "prompt.txt"))
+    body = read(os.path.join(top, "run_01", "iter_01", "constants.log"))
+    yield check(
+        "--extra-log: separate file after the simulation log, Level-2 text unchanged",
+        rc == 0
+        and prompt.startswith(level2)
+        and prompt.endswith("\n=== Attached file: constants.log ===\n" + body)
+        and body not in read(os.path.join(top, "run_01", "iter_01", "feedback.log")),
+    )
+    sample = {
+        "a.v": "// 64'h3FE0000000000000\nx = 64'h3FC34F22_BA087F86; y = 72'd3024686241123004913666; z = 8'hFF;\n"
+        "w = 64'hA3F7F42ED3AC391802; v = 3024686241123004913666;",
+        "b.cpp": 'ap_uint<72> t("3024686241123004913666", 10), u("0xA3F7F42ED3AC391802");\nc = 0x3FE62E42FEFA39EFULL; d = 3.5;',
+    }
+    rows = checks.constants(sample).splitlines()[2:]
+    want = [
+        "a.v:2: 64'h3FC34F22_BA087F86 = 4594945467768274822, as an IEEE 754 double 0.1508525284161772",
+        "a.v:2: 72'd3024686241123004913666 = 0xA3F7F42ED3AC391802",
+        "a.v:3: 64'hA3F7F42ED3AC391802 = 3024686241123004913666, does not fit in 64 bits",
+        "a.v:3: 3024686241123004913666 = 0xA3F7F42ED3AC391802",
+        'b.cpp:1: "3024686241123004913666", 10 = 0xA3F7F42ED3AC391802',
+        'b.cpp:1: "0xA3F7F42ED3AC391802" = 3024686241123004913666',
+        "b.cpp:2: 0x3FE62E42FEFA39EFULL = 4604418534313441775, as an IEEE 754 double 0.6931471805599453",
+    ]
+    want[0] = want[0].replace("4594945467768274822", str(0x3FC34F22BA087F86))
+    want[6] = want[6].replace("4604418534313441775", str(0x3FE62E42FEFA39EF))
+    yield check("constants log: conversions, widths and comments", rows == want, str(rows))
+    spec = DESIGN.specification("rtl", DESIGN.targets["SamplerZ"])
+    cases = (  # literal, expected note
+        ("64'h3FC34F22BA087F86", checks.NOTE),  # 1/(2 sigma_max^2) with wrong digits
+        ("64'h3FC34F8BC183BBC2", ""),
+        ("64'h3FE62E42FEFA39F0", checks.NOTE),  # ln(2), one unit in the last place too high
+        ("64'h3FE62E42FEFA39EF", ""),
+        ("64'h3FE0000000000000", ""),
+        ("64'h3FF0000000000000", ""),
+        ("72'hA3F84A2A2E805FEA", checks.ABSENT),  # RCDT[0] with missing digits
+        ("72'hA3F7F42ED3AC391802", ""),
+        ("72'd3024686241123004913666", ""),
+        ("64'hFFFFFFFFFFFFFFFF", ""),
+        ("64'h8000000000000000", ""),
+    )
+    log = checks.constants({"a.v": "\n".join("x = %s;" % c for c, _ in cases)}, spec).splitlines()[2:]
+    wrong = [l for l, (_, n) in zip(log, cases) if (" -> " + l.partition(" -> ")[2] if " -> " in l else "") != n]
+    yield check("constants log: notes", len(log) == len(cases) and not wrong, str(wrong or log))
+    names = DESIGN.expected("rtl", DESIGN.modules)
+    fenced = extract.extract_files(answer(good), names)
+    bare = "".join("File: %s\n%s" % (n, t) for n, t in fenced.items())
+    yield check("answer without code blocks: all files found", extract.extract_files(bare + "```", names) == fenced)
+    yield check("answer without code blocks: not cut off", not run_harness.cut_off(bare + "\n```", "end_turn"))
+    half = extract.extract_files(bare[: bare.rindex("endmodule")], names)
+    yield check("answer without code blocks: unfinished file dropped", len(half) == len(fenced) - 1, str(list(half)))
+    code = {
+        "a.v": "x = `DOUBLE(0.15086504887537272); y = DOUBLE( -1.5e0 ); u = MY_DOUBLE(2); // `DOUBLE(z)\n`define DOUBLE(a) a\nw = `DOUBLE(1.0/3.0);",
+        "b.cpp": "DOUBLE(1.0)",
+    }
+    new, notes = extract.convert_doubles(code)
+    yield check(
+        "DOUBLE: converted, comments and C++ unchanged",
+        new["a.v"] == "x = 64'h3FC34F8BC183BBC2; y = 64'hBFF8000000000000; u = MY_DOUBLE(2); // `DOUBLE(z)\n\nw = `DOUBLE(1.0/3.0);"
+        and new["b.cpp"] == code["b.cpp"],
+        str(new),
+    )
+    yield check(
+        "DOUBLE: messages", len(notes) == 2 and "a.v:2:" in notes[0] and "a.v:3:" in notes[1], str(notes)
+    )
+    macro = os.path.join(tmp, "macro")
+    shutil.copytree(good, macro)
+    p = os.path.join(macro, "BerExp.v")
+    text = read(p)
+    text2 = text.replace("s_i * LN2", "s_i * $bitstoreal(DOUBLE(0.6931471805599453))")
+    with open(p, "w") as f:
+        f.write(text2)
+    rc, top, _ = quiet_run(base + ["--target", "BerExp", "--replay", macro])
+    yield check("DOUBLE: a design that uses it passes", text2 != text and rc == 0)
+    right = [
+        "3FC34F8BC183BBC2",
+        "0.15086504887537272",
+        "A3F7F42ED3AC391802",
+        "3024686241123004913666",
+    ]
+    text = checks.constants({"a.v": "x = 64'h3FC34F22BA087F86; y = 72'hA3F84A2A2E805FEA;"}, spec)
+    yield check("constants log: no expected value", not any(r.lower() in text.lower() for r in right), text)
     rc, top, _ = quiet_run(base + ["--feedback", "none", "--replay", bad, good])
     s = json.loads(read(os.path.join(top, "summary.json")))
     yield check("no feedback: one call", rc == 1 and len(s["runs"][0]["iterations"]) == 1)
@@ -290,7 +374,56 @@ def loop_tests(a, tmp):
     )
     rc, top, out = api_run([answer(bad)] * 5, paid + ["--max-calls", "2", "--runs", "3"], "api4")
     yield check("--max-calls", len(FakeModel.seen) == 2 and "max_calls" in out)
+    rc, top, out = api_run([answer(good)[:-900], answer(good)], paid, "api5")
+    yield check("cut-off answer: no second call", len(FakeModel.seen) == 1 and "stopped: cut_off" in out, out)
+    rc, top, out = api_run([answer(bad), answer(good)], paid + ["--max-credit-rate", "1000"], "api6")
+    yield check("--max-credit-rate: stops", len(FakeModel.seen) == 1 and "stopped: credit_rate" in out, out)
+    rc, top, out = api_run([answer(bad), answer(good)], paid + ["--max-credit-rate", "1500"], "api7")
+    yield check("--max-credit-rate: goes on below the limit", rc == 0 and len(FakeModel.seen) == 2, out)
+    for word, calls in (("continue", 2), ("stop", 1)):
+        real_wait = run_harness.wait_for_user
+
+        def wait(top):
+            with open(os.path.join(top, word), "w"):
+                return real_wait(top)
+
+        run_harness.wait_for_user = wait
+        try:
+            rc, top, out = api_run([answer(bad), answer(good)], paid + ["--pause"], "api_" + word)
+        finally:
+            run_harness.wait_for_user = real_wait
+        yield check("--pause: " + word, len(FakeModel.seen) == calls and "PAUSED" in out, out)
+    # Several kinds of feedback from the same first answer.
+    rc, start, _ = api_run([answer(bad)], paid + ["--feedback", "none"], "share")
+    rc, top, out = api_run([answer(good)], paid + ["--feedback", "log", "--start-from", start], "share")
+    sent = FakeModel.seen[0][1]["messages"]
+    led = read(os.path.join(tmp, "share", "ledger.jsonl")).splitlines()
+    yield check(
+        "--start-from: one new call after the saved answer",
+        rc == 0 and len(FakeModel.seen) == 1 and sent[1]["content"] == answer(bad) and len(led) == 2,
+        out,
+    )
+    logs = [read(os.path.join(d, "run_01", "iter_01", "feedback.log")) for d in (start, top)]
+    yield check("--start-from: same log as the first simulation", logs[0] == logs[1] and logs[0] in sent[2]["content"])
+    rc, start, _ = api_run([answer(good)], paid + ["--feedback", "none"], "share2")
+    rc, top, out = api_run([], paid + ["--start-from", start], "share2")
+    yield check("--start-from: no call if the first answer passed", rc == 0 and not FakeModel.seen, out)
+    try:
+        api_run([], paid + ["--start-from", start, "--target", "BerExp"], "share2")
+        refused = False
+    except SystemExit:
+        refused = True
+    yield check("--start-from: refuses another first prompt", refused)
+    rc, top, out = api_run([503] * 5 + [answer(good)], paid + ["--retries", "5"], "api8")
+    yield check("--retries", rc == 0 and len(FakeModel.seen) == 6, out)
     srv.shutdown()
+
+    a2 = run_harness.parse(
+        base + ["--provider", "gemini", "--model", "m", "--price-in", "1", "--price-out", "6"]
+        + ["--price-cached", "0.2", "--long-prompt", "200000", "2", "1.5"]
+    )  # fmt: skip
+    costs = [run_harness.cost_usd(a2, *x) for x in ((100000, 60000, 40000), (210000, 100000, 40000))]
+    yield check("cost: cached tokens and long prompts", [round(c, 6) for c in costs] == [0.292, 0.62], str(costs))
 
     # The model must never see a testbench: no line of one may be in any prompt.
     secret = set()
