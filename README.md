@@ -13,7 +13,8 @@ design holds the number-theoretic transforms of [ML-KEM](https://csrc.nist.gov/p
 4. Steps 2 and 3 repeat until every module passes or a limit is reached.
 
 The model never sees a testbench. It sees the log, which shows failing inputs, expected outputs and expected
-intermediate values.
+intermediate values. The harness replaces the home folder, the user name and the computer name in this log. The files
+`simulation_<module>.log` stay as the tools wrote them, so check them before you share a run folder.
 
 ## Designs
 `designs/falcon_samplerz` is the default design. It has four modules. Each target generates a module and everything below it:

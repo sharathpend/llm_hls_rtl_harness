@@ -15,6 +15,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import subprocess
 import time
 
@@ -328,6 +329,20 @@ def feedback_log(results, limit=60000):
     for m in bad:
         parts.append("=== %s ===\n%s" % (m, trim(results[m]["log"].strip(), limit // len(bad))))
     return "\n\n".join(parts) + "\n"
+
+
+def anonymous(text, home=None, user=None, hosts=None):
+    """Remove the home folder, the user name and the computer name. The tools print them, and the model does not need them."""
+    home = home or os.path.expanduser("~")
+    user = user or os.path.basename(home)
+    hosts = hosts or [socket.getfqdn(), socket.gethostname(), socket.gethostname().split(".")[0]]
+    words = [(h, "/home/user") for h in (os.path.realpath(home), home) if h.count("/") > 1]
+    words += [(h, "host") for h in sorted(hosts, key=len, reverse=True) if h != "localhost"]
+    words += [(user, "user")] if user != "root" else []
+    for old, new in words:
+        if len(old) > 2:  # a shorter name would also match other text
+            text = re.sub(r"(?<![A-Za-z0-9])%s(?![A-Za-z0-9])" % re.escape(old), lambda m: new, text)
+    return text
 
 
 def trim(text, limit):

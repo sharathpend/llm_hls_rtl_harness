@@ -397,6 +397,7 @@ def main(argv=None):
                 for m, x in res.items():
                     write(os.path.join(here, "simulation_%s.log" % m), x["log"])
                 log += simulate.feedback_log(res)
+            log = simulate.anonymous(log)
             write(os.path.join(here, "feedback.log"), log)
             generated = {n: t for n, t in files.items() if n in names}
             extra = {c + ".log": checks.CHECKS[c](generated, design.specification(a.flow, todo)) for c in a.extra_log}

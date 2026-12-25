@@ -18,6 +18,7 @@ import io
 import json
 import os
 import shutil
+import socket
 import socketserver
 import sys
 import tempfile
@@ -220,6 +221,21 @@ def loop_tests(a, tmp):
         "log feedback: no Level-2 text; stops at --max-iters",
         rc == 1 and len(s["runs"][0]["iterations"]) == 3 and "common pitfalls" not in prompt,
     )
+    log = "INFO: /home/jdoe/x/a.cpp (jdoe@pc7.lab.org, host pc7) jdoe_tb jdoes 12pc7 user 'jdoe'"
+    want = "INFO: /home/user/x/a.cpp (user@host, host host) user_tb jdoes 12pc7 user 'user'"
+    got = simulate.anonymous(log, "/home/jdoe", "jdoe", ["pc7.lab.org", "pc7"])
+    yield check("log clean-up: home folder, user name, computer name", got == want, got)
+    names = [os.path.expanduser("~"), socket.gethostname()]
+    real, simulate.feedback_log = simulate.feedback_log, lambda res: real(res) + "Running on %s in %s\n" % (names[1], names[0])
+    try:
+        _, top, _ = quiet_run(base + ["--replay", bad, good])
+    finally:
+        simulate.feedback_log = real
+    texts = [read(os.path.join(top, "run_01", *f)) for f in (("iter_01", "feedback.log"), ("iter_02", "prompt.txt"))]
+    yield check(
+        "log clean-up: used for the feedback and the next prompt",
+        all("Running on host in /home/user" in t and not any(n in t for n in names) for t in texts),
+    )
     yield check("no extra log by default", "constants.log" not in prompt)
     rc, top, _ = quiet_run(base + ["--extra-log", "constants", "--replay", bad, good])
     prompt = read(os.path.join(top, "run_01", "iter_02", "prompt.txt"))
@@ -336,7 +352,7 @@ def loop_tests(a, tmp):
     # Provider, retries, ledger, budget and call limit, with the fake server.
     srv = LocalServer(("127.0.0.1", 0), FakeModel)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    os.environ["FAKE_KEY"] = "test"
+    os.environ["FAKE_KEY"] = "fake-key-91f3"
     waits, real_sleep = [], run_harness.time.sleep
     api = [
         "--provider",
@@ -373,7 +389,7 @@ def loop_tests(a, tmp):
         "no retry after 401",
         rc == 1
         and len(FakeModel.seen) == 1
-        and "test" not in read(os.path.join(top, "args.json")).replace("tests", ""),
+        and "fake-key-91f3" not in read(os.path.join(top, "args.json")),
     )
     rc, top, out = api_run(
         [answer(good)], ["--price-in", "1", "--price-out", "10", "--budget-usd", "0.5"], "api3"
