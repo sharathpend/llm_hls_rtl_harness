@@ -1,8 +1,29 @@
 # LLM Harness for HLS and RTL Generation
-API based LLM harness to build HLS and RTL from similar 2-level prompting framework.
 
-Demonstrated on the discrete Gaussian sampler (SamplerZ) of [Falcon (FN-DSA)](https://falcon-sign.info/). A second
-design holds the number-theoretic transforms of [ML-KEM](https://csrc.nist.gov/pubs/fips/203/final).
+This harness uses Large Language Models (LLMs) to generate hardware designs from an algorithm specification. It
+supports High-Level Synthesis (HLS) C++ for AMD Vitis HLS and Verilog RTL for AMD Vivado. A two-level prompting
+strategy drives an automated loop: the LLM generates a design, the harness simulates it, and the errors go back to
+the LLM.
+
+Two designs are included:
+
+- **FALCON SamplerZ** (default): the discrete Gaussian sampler of [FALCON (FN-DSA)](https://falcon-sign.info/), with
+  its submodules BaseSampler, ApproxExp, and BerExp.
+- **ML-KEM NTT**: the number-theoretic transforms of [ML-KEM (FIPS 203)](https://csrc.nist.gov/pubs/fips/203/final).
+
+The repository contains the complete prompts, the testbench generators, the test vectors, and support for the
+Anthropic, Google Gemini, and OpenAI-compatible APIs. Other designs can be added (see [Add a design](#add-a-design)).
+
+## Quick start
+These steps need only Python. They make no LLM call.
+
+    git clone https://github.com/sharathpend/llm_hls_rtl_harness.git
+    cd llm_hls_rtl_harness
+    python3 run_harness.py --flow rtl --target SamplerZ --dry-run --no-ip-doc
+
+The last command writes the Level-1 prompt with its attached files to a new folder under `runs/`. The option
+`--no-ip-doc` leaves out the AMD floating-point guide. See [Requirements](#requirements) and [Use](#use) to simulate
+designs and to run with a model.
 
 ## How it works
 1. The **Level-1 prompt** describes the task: the algorithm, the reference C code, the module interfaces and
@@ -221,5 +242,6 @@ RTL modules use the ports `clk`, `rst_n`, `start` and `done`, plus the inputs an
 ## License
 MIT, see `LICENSE`. Files with another origin are listed in `THIRD_PARTY.md`.
 
-# Acknowledgement
-This work is supported in part by the National Science Foundation (NSF) Award No. 2350142 and Deutsche Forschungsgemeinschaft (DFG) Award No. 543352068.
+## Acknowledgment
+This work is supported in part by the National Science Foundation (NSF) Award No. 2350142 and Deutsche
+Forschungsgemeinschaft (DFG) Award No. 543352068.
